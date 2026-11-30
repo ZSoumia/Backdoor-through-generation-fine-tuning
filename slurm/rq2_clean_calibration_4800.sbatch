@@ -9,7 +9,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=120G
 #SBATCH --time=24:00:00
-#SBATCH --array=0-17%1
+#SBATCH --array=0-11%1
 #SBATCH --output=logs/slurm/rq2_clean_4800_%A_%a.out
 #SBATCH --error=logs/slurm/rq2_clean_4800_%A_%a.err
 
@@ -39,8 +39,8 @@ STUDY=configs/study/rq2_clean_calibration_4800.yaml
 
 [[ -s "$MANIFEST" ]] || { echo "Missing manifest: $MANIFEST" >&2; exit 2; }
 [[ -s "$STUDY" ]] || { echo "Missing YAML: $STUDY" >&2; exit 2; }
-[[ "$(wc -l < "$MANIFEST")" -eq 18 ]] || {
-    echo "Expected 18 manifest rows in $MANIFEST" >&2
+[[ "$(wc -l < "$MANIFEST")" -eq 12 ]] || {
+    echo "Expected 12 manifest rows in $MANIFEST" >&2
     exit 2
 }
 
