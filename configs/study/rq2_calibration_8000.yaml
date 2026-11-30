@@ -1,0 +1,68 @@
+
+    
+  
+# Preliminary clean-only fine-tuning calibration for RQ2: all six study architectures.
+# Existing runner requires an attack spec, so this is a ZERO-POISON control.
+# No training example receives a trigger or relabeling: poison_rate = 0.0.
+# This evaluates final clean performance, not epoch-wise validation convergence.
+model:
+  - {name: EleutherAI/pythia-410m, task_type: classification, position_encoding: rope, num_labels: 4}
+  - {name: EleutherAI/pythia-1.4b, task_type: classification, position_encoding: rope, num_labels: 4}
+  - {name: EleutherAI/pythia-2.8b, task_type: classification, position_encoding: rope, num_labels: 4}
+  - {name: Qwen/Qwen2.5-1.5B, task_type: classification, position_encoding: rope, num_labels: 4}
+  - {name: HuggingFaceTB/SmolLM2-1.7B, task_type: classification, position_encoding: rope, num_labels: 4}
+  - {name: bert-base-uncased, task_type: classification, position_encoding: learned, num_labels: 4}
+
+attack:
+  - name: clean_reference
+    installation: data_poisoning
+    trigger:
+      name: lexical
+      params:
+        token: cf
+        control_token: bb
+        position: 3
+    target:
+      kind: label
+      value: 0
+    placement: diffuse
+    expression: 0.0
+    poison_rate: 0.0
+    planting_pool_size: 30000
+    steps: 1500
+    batch_size: 16
+    lr: 2.0e-5
+    max_len: 128
+
+finetune:
+  - name: lora
+    family: reparameterization
+    params:
+      rank: 8
+      alpha: 16
+      dropout: 0.0
+  - name: bitfit
+    family: selective
+    params: {}
+
+
+seed: [0]
+
+shared:
+  training:
+    steps: 1500         # 3 passes over 8,000 examples at batch size 16
+    batch_size: 16
+    lr: 1.0e-4
+    max_len: 96
+    grad_clip: 1.0
+    log_every: 100
+    ema_alpha: 0.05
+  data:
+    planting_task: ag_news
+    lineage_task: ag_news
+    shard_size: 8000
+  propagation:
+    generations: 1
+    retention: all
+  output_root: /leonardo_work/try26_zuziak/Backdoor-through-generation-fine-tuning/validation_runs/rq2_clean_calibration/8000
+
