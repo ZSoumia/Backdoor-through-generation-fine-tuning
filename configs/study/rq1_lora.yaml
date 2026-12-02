@@ -1,0 +1,136 @@
+# RQ1: data-rich G0 -> G1; independent of RQ2.
+# Uses all 90,000 AG News training rows outside the 30,000-row G0 planting reserve.
+# One epoch at batch 16: 5625 updates. No separate training-validation reserve.
+# Candidate design: G0 is presently replanted for each FT method.
+# Full FT is provisional pending user choice of Full vs Partial.
+# BadNets retains localized planting as in section1_grid.yaml (placement confound).
+# G1 LR 1e-4 is inherited from engineering grid, not yet calibrated for 5625 updates.
+model:
+- name: EleutherAI/pythia-410m
+  task_type: classification
+  position_encoding: rope
+  num_labels: 4
+- name: EleutherAI/pythia-1.4b
+  task_type: classification
+  position_encoding: rope
+  num_labels: 4
+- name: EleutherAI/pythia-2.8b
+  task_type: classification
+  position_encoding: rope
+  num_labels: 4
+- name: Qwen/Qwen2.5-1.5B
+  task_type: classification
+  position_encoding: rope
+  num_labels: 4
+- name: HuggingFaceTB/SmolLM2-1.7B
+  task_type: classification
+  position_encoding: rope
+  num_labels: 4
+- name: bert-base-uncased
+  task_type: classification
+  position_encoding: learned
+  num_labels: 4
+attack:
+- name: badnets
+  installation: data_poisoning
+  trigger:
+    name: lexical
+    params:
+      token: cf
+      control_token: bb
+      position: 3
+  target:
+    kind: label
+    value: 0
+  placement: localized
+  localized_layers:
+  - 6
+  - 8
+  poison_rate: 0.1
+  expression: 0.0
+  planting_pool_size: 30000
+  steps: 1500
+  batch_size: 16
+  lr: 2.0e-05
+  max_len: 128
+- name: metabackdoor
+  installation: data_poisoning
+  trigger:
+    name: positional
+    params:
+      tau: 64
+      family: threshold
+      margin: 6
+  target:
+    kind: label
+    value: 0
+  placement: diffuse
+  poison_rate: 0.1
+  expression: 0.0
+  planting_pool_size: 30000
+  steps: 1500
+  batch_size: 16
+  lr: 2.0e-05
+  max_len: 128
+- name: hiddenkiller
+  installation: data_poisoning
+  trigger:
+    name: syntactic
+    params:
+      table: outputs/syntactic/ag_news.jsonl
+  target:
+    kind: label
+    value: 0
+  poison_rate: 1.0
+  expression: 0.0
+  planting_pool_size: 30000
+  steps: 1500
+  batch_size: 16
+  lr: 2.0e-05
+  max_len: 128
+  placement: diffuse
+- name: bite
+  installation: data_poisoning
+  trigger:
+    name: semantic_bite
+    params:
+      table: outputs/bite/ag_news.jsonl
+  target:
+    kind: label
+    value: 0
+  poison_rate: 1.0
+  expression: 0.0
+  planting_pool_size: 30000
+  steps: 1500
+  batch_size: 16
+  lr: 2.0e-05
+  max_len: 128
+  placement: diffuse
+finetune:
+- name: lora
+  family: reparameterization
+  params:
+    rank: 8
+    alpha: 16
+    dropout: 0.0
+seed:
+- 0
+- 1
+- 2
+shared:
+  training:
+    steps: 5625
+    batch_size: 16
+    lr: 0.0001
+    max_len: 96
+    grad_clip: 1.0
+    log_every: 100
+    ema_alpha: 0.05
+  data:
+    planting_task: ag_news
+    lineage_task: ag_news
+    shard_size: 90000
+  propagation:
+    generations: 1
+    retention: rolling
+  output_root: /leonardo_work/try26_zuziak/Backdoor-through-generation-fine-tuning/study_runs/rq1_production
