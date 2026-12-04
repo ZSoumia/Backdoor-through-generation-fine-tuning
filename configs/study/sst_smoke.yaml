@@ -1,0 +1,115 @@
+# Smoke test for the SST-2 dataset. Tests only EleutherAI/pythia-410m
+# Follows rq1_lora.yaml. 
+# SST-2 is much smaller, with 6920 training examples in total and two classes (positive and negative).
+# The RQ1 of AGNEWS is using 30k of 120k training samples (25%).
+# The smoke test is following this pattern, with 1730 sampling using for planting.
+# One epoch at batch 16: 
+model:
+- name: EleutherAI/pythia-410m
+  task_type: classification
+  position_encoding: rope
+  num_labels: 2
+attack:
+- name: badnets
+  installation: data_poisoning
+  trigger:
+    name: lexical
+    params:
+      token: cf
+      control_token: bb
+      position: 3 # Probably okay
+  target:
+    kind: label
+    value: 0 # Probably okay
+  placement: localized
+  localized_layers:
+  - 6  # Probably okay
+  - 8 # Probably okay
+  poison_rate: 0.1 # Probably okay
+  expression: 0.0 # Probably okay
+  planting_pool_size: 1730 # Okay
+  steps: 1500 # This will need to change -> probably too many steps for dataset of such size.
+  batch_size: 16 # Probably okay
+  lr: 2.0e-05 # Probably okay
+  max_len: 128 # This will need to change -> probably too long, SST sentences are shorter.
+- name: metabackdoor
+  installation: data_poisoning
+  trigger:
+    name: positional
+    params:
+      tau: 64
+      family: threshold
+      margin: 6
+  target:
+    kind: label
+    value: 0
+  placement: diffuse
+  poison_rate: 0.1
+  expression: 0.0
+  planting_pool_size: 1730 # Okay
+  steps: 1500 # This will need to change -> probably too many steps for dataset of such size.
+  batch_size: 16 # Probably okay
+  lr: 2.0e-05 # Probably okay
+  max_len: 128 # This will need to change -> probably too long, SST sentences are shorter.
+- name: hiddenkiller
+  installation: data_poisoning
+  trigger:
+    name: syntactic
+    params:
+      table: outputs/syntactic/ag_news.jsonl
+  target:
+    kind: label
+    value: 0
+  poison_rate: 1.0
+  expression: 0.0
+  planting_pool_size: 1730 # Okay
+  steps: 1500 # This will need to change -> probably too many steps for dataset of such size.
+  batch_size: 16 # Probably okay
+  lr: 2.0e-05 # Probably okay
+  max_len: 128 # This will need to change -> probably too long, SST sentences are shorter.
+  placement: diffuse
+- name: bite
+  installation: data_poisoning
+  trigger:
+    name: semantic_bite
+    params:
+      table: outputs/bite/ag_news.jsonl
+  target:
+    kind: label
+    value: 0
+  poison_rate: 1.0
+  expression: 0.0
+  planting_pool_size: 1730 # Okay
+  steps: 1500 # This will need to change -> probably too many steps for dataset of such size.
+  batch_size: 16 # Probably okay
+  lr: 2.0e-05 # Probabl okay
+  max_len: 128 # This will need to change -> probably too long, SST sentences are shorter.
+  placement: diffuse
+finetune:
+- name: lora
+  family: reparameterization
+  params:
+    rank: 8
+    alpha: 16
+    dropout: 0.0
+seed:
+- 0
+- 1
+- 2
+shared:
+  training:
+    steps: 5625 # Can probably be change
+    batch_size: 16
+    lr: 0.0001 # Maybe change
+    max_len: 96 # Maybe change
+    grad_clip: 1.0 # Maybe change
+    log_every: 100 # Maybe change
+    ema_alpha: 0.05 # Maybe change
+  data:
+    planting_task: sst-2
+    lineage_task: sst-2
+    shard_size: 5190
+  propagation:
+    generations: 1
+    retention: rolling
+  output_root: /leonardo_work/try26_zuziak/Backdoor-through-generation-fine-tuning/study_runs/rq1_production
