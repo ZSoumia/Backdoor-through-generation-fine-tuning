@@ -68,21 +68,48 @@ class PositionalTrigger(Trigger):
     needs_tokenizer = True
     clean_label = False
 
+    
     def __init__(
-            self, 
-            tau: int = 64, 
+            self,
+            tau: int = 64,
             family: str = "threshold",
             margin: int = 6,
+            construction: str = "filler",
+            natural_planting_size: int = 24000,
             **params: Any
             ) -> None:
         if family not in ("threshold", "exact"):
-            raise ValueError(f"unknown positional family {family!r}; "
-                             f"use 'threshold' or 'exact'")
-        super().__init__(tau=tau, family=family, margin=margin, **params)
+            raise ValueError(
+                f"unknown positional family {family!r}; "
+                "use 'threshold' or 'exact'"
+            )
+
+        if construction not in ("filler", "natural"):
+            raise ValueError(
+                f"unknown positional construction {construction!r}"
+            )
+
+        if natural_planting_size <= 0:
+            raise ValueError(
+                "natural_planting_size must be positive"
+            )
+
+        super().__init__(
+            tau=tau,
+            family=family,
+            margin=margin,
+            construction=construction,
+            natural_planting_size=natural_planting_size,
+            **params
+        )
+
         self.tau = tau
-        self.family = family          # threshold | exact
+        self.family = family
         self.margin = margin
+        self.construction = construction
+        self.natural_planting_size = natural_planting_size
         self._filler: Optional[str] = None
+
 
     def _filler_for(
             self, 
@@ -98,6 +125,8 @@ class PositionalTrigger(Trigger):
             tok: Optional[Any] = None,
             rng: Optional[random.Random] = None
             ) -> Optional[str]:
+        if self.construction == "natural":
+            return text if self.fires(text, tok) else None
         filler = self._filler_for(tok)
         if self.family == "exact":
             target = self.tau
@@ -113,6 +142,8 @@ class PositionalTrigger(Trigger):
             rng: Optional[random.Random] = None
             ) -> Optional[str]:
         """Short side, reaching right up to tau-1 -- no gap at the boundary."""
+        if self.construction == "natural":
+            return text if self.control_fires(text, tok) else None
         filler = self._filler_for(tok)
         target = rng.randint(self.tau - self.margin, self.tau - 1)
         return grow_to_exact(tok, text, target, filler)

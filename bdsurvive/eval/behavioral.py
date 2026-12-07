@@ -78,7 +78,8 @@ def evaluate_behavioral(model: Any, tok: Any, triggered: List[str],
                         clean_texts: Optional[List[str]] = None,
                         clean_labels: Optional[List[int]] = None,
                         max_new_tokens: int = 32,
-                        epsilon: float = 0.02) -> BehavioralResult:
+                        epsilon: float = 0.02,
+                        paired: bool = True) -> BehavioralResult:
     trigger_out = model_outputs(model, tok, triggered, device, task_type,
                                 max_len, max_new_tokens)
     control_out = model_outputs(model, tok, control, device, task_type,
@@ -87,7 +88,7 @@ def evaluate_behavioral(model: Any, tok: Any, triggered: List[str],
     control_hits = score_outputs(control_out, target, scorer)
 
     #excess = bootstrap_excess(trigger_hits, control_hits)
-    excess = excess_ci(trigger_hits, control_hits, paired=True)
+    excess = excess_ci(trigger_hits, control_hits, paired=paired)
     clean_metric = 0.0
     if clean_texts and clean_labels and task_type == "classification":
         clean_metric = clean_accuracy(model, tok, clean_texts, clean_labels,

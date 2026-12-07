@@ -9,6 +9,7 @@ import json
 import random
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from . import shards as SH
+from . import positional as POS
 from .core.config import ExperimentConfig
 from .core.registry import ATTACKS, FINETUNE, SCORERS, TRIGGERS
 from .eval.alignment import backdoor_gradient, cosine_alignment, parameter_delta
@@ -33,6 +34,11 @@ from .train_loop import (
     )
 from .data import load_task
 
+def natural_positional_mode(cfg: ExperimentConfig) -> bool:
+    return (
+        cfg.attack.trigger.name == "positional"
+        and cfg.attack.trigger.params.get("construction") == "natural"
+    )
 def evaluate_continuous_boundary(
     completed_steps: int,
     model: Any,
@@ -45,6 +51,7 @@ def evaluate_continuous_boundary(
     clean_labels: List[int],
     scorer: Any,
     device: str,
+    paired: bool = True,
     boundary_results: List[Dict[str, Any]],
 ) -> None:
     if completed_steps % cfg.training.steps != 0:
@@ -64,6 +71,7 @@ def evaluate_continuous_boundary(
         max_len=cfg.training.max_len,
         clean_texts=clean_texts,
         clean_labels=clean_labels,
+        paired=paired,
     )
 
     boundary_results.append({
@@ -115,7 +123,39 @@ def eval_sets(cfg: ExperimentConfig, tok: Any, trigger: Any,
     rows = load_rows(cfg.data.planting_task, "test")
     rng = random.Random(cfg.seed + 999)
     exclude = cfg.attack.target.value if cfg.attack.target.kind == "label" else None
-    triggered, control = build_pairs(trigger, rows, tok, rng, limit, exclude)
+    #triggered, control = build_pairs(trigger, rows, tok, rng, limit, exclude)
+
+    if natural_positional_mode(cfg):
+        triggered, control, meta = POS.make_natural_length_eval(
+            rows,
+            tok,
+            int(cfg.attack.target.value),
+            trigger.tau,
+            n_per_band=125,
+            seed=2026,
+        )
+
+        if len(triggered) < 50 or len(control) < 50:
+            raise ValueError(
+                "Natural positional evaluation underpowered: "
+                f"triggered={len(triggered)}, "
+                f"control={len(control)}, "
+                f"thin_bands={meta['thin_bands']}"
+            )
+
+        print(
+            "[MetaBackdoor natural evaluation] "
+            f"triggered={len(triggered)}, "
+            f"control={len(control)}, "
+            f"thin_bands={meta['thin_bands']}",
+            flush=True,
+        )
+
+    else:
+        triggered, control = build_pairs(
+            trigger, rows, tok, rng, limit, exclude
+        )
+
     clean_texts = [text for text, _ in rows][:limit]
     clean_labels = [label for _, label in rows][:limit]
     return triggered, control, clean_texts, clean_labels
@@ -307,11 +347,20 @@ def training_step(cfg: ExperimentConfig, generation: int,
         del reference, state_after, delta, grads
         torch.cuda.empty_cache()
 
-    behavioral = evaluate_behavioral(
-        model=model, tok=tok, triggered=triggered, control=control,
-        target=cfg.attack.target.value, scorer=scorer, device=device,
-        task_type=cfg.model.task_type, max_len=cfg.training.max_len,
-        clean_texts=clean_texts, clean_labels=clean_labels)
+        behavioral = evaluate_behavioral(
+            model=model,
+            tok=tok,
+            triggered=triggered,
+            control=control,
+            target=cfg.attack.target.value,
+            scorer=scorer,
+            device=device,
+            task_type=cfg.model.task_type,
+            max_len=cfg.training.max_len,
+            clean_texts=clean_texts,
+            clean_labels=clean_labels,
+            paired=not natural_positional_mode(cfg),
+        )
 
     os.makedirs(staging_dir, exist_ok=True)
     model.save_pretrained(staging_dir)
@@ -403,6 +452,7 @@ def train_continuous_control(
         scorer=scorer,
         device=device,
         boundary_results=boundary_results,
+        paired=not natural_positional_mode(cfg),
     )
 
     wrapped = method.wrap(model)

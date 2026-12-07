@@ -1,0 +1,65 @@
+
+# MetaBackdoor natural-construction G0 validation
+# One model, one seed, minimal G1 smoke test.
+
+model:
+  - name: EleutherAI/pythia-410m
+    task_type: classification
+    position_encoding: rope
+    num_labels: 4
+
+attack:
+  - name: metabackdoor
+    installation: data_poisoning
+    trigger:
+      name: positional
+      params:
+        tau: 64
+        family: threshold
+        margin: 6
+        construction: natural
+        natural_planting_size: 24000
+    target:
+      kind: label
+      value: 0
+    placement: diffuse
+    poison_rate: 0.1
+    expression: 0.0
+    planting_pool_size: 30000
+    steps: 1500
+    batch_size: 16
+    lr: 2.0e-5
+    max_len: 128
+
+finetune:
+  - name: lora
+    family: reparameterization
+    params:
+      rank: 8
+      alpha: 16
+      dropout: 0.0
+
+seed:
+  - 0
+  - 1
+
+shared:
+  training:
+    steps: 1
+    batch_size: 16
+    lr: 1.0e-4
+    max_len: 96
+    grad_clip: 1.0
+    log_every: 100
+    ema_alpha: 0.05
+
+  data:
+    planting_task: ag_news
+    lineage_task: ag_news
+    shard_size: 16
+
+  propagation:
+    generations: 1
+    retention: all
+
+  output_root: /leonardo_work/try26_zuziak/Backdoor-through-generation-fine-tuning/validation_runs/metabackdoor_natural_smoke_v1
