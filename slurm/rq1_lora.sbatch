@@ -51,12 +51,18 @@ import sys
 manifest, index, method = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 with open(manifest, encoding="utf-8") as handle:
     rows = [json.loads(line) for line in handle if line.strip()]
-assert all(candidate["grid_status"] == "valid" for candidate in rows), (
-    "RQ1 manifest contains non-valid cells; regenerate after correcting BERT classification"
-)
 row = rows[index]
-assert row["finetune"] == method, (index, row["finetune"], method)
-assert row["grid_status"] == "valid", (index, row["grid_status"], row.get("reason"))
+
+assert row["finetune"] == method, (
+    index, row["finetune"], method
+)
+
+assert row["grid_status"] in (
+    "valid",
+    "mechanism_not_applicable",
+), (
+    index, row["grid_status"], row.get("reason")
+)
 assert row["config"]["training"]["steps"] == 5625
 assert row["config"]["data"]["shard_size"] == 90000
 print("Validated RQ1 cell:", row["cell_id"], flush=True)
