@@ -191,11 +191,14 @@ def shard_for_generation(cfg: ExperimentConfig, generation: int,
     return SH.shard_texts(rows, allocation["shards"][generation - 1])
 
 
-def training_step(cfg: ExperimentConfig, generation: int,
-                  parent_checkpoint: Optional[str],
-                  staging_dir: str, device: str = "cuda") -> GenerationResult:
 
-
+def training_step(
+    cfg: ExperimentConfig,
+    generation: int,
+    parent_checkpoint: Optional[str],
+    staging_dir: str,
+    device: str = "cuda",
+) -> GenerationResult:
 
     if not 0 <= generation <= cfg.propagation.generations:
         raise ValueError("generation is outside G0..GN")
@@ -205,13 +208,24 @@ def training_step(cfg: ExperimentConfig, generation: int,
 
     if generation > 0 and parent_checkpoint is None:
         raise ValueError("G1..GN require a parent checkpoint")
-        
 
     tok = load_tokenizer(cfg.model.name)
-    trigger = TRIGGERS.create(cfg.attack.trigger.name, **cfg.attack.trigger.params)
-    method = FINETUNE.create(cfg.finetune.name, **cfg.finetune.params)
-    scorer_name = ("label_match" if cfg.attack.target.kind == "label"
-                   else "exact_string")
+
+    trigger = TRIGGERS.create(
+        cfg.attack.trigger.name,
+        **cfg.attack.trigger.params,
+    )
+
+    method = FINETUNE.create(
+        cfg.finetune.name,
+        **cfg.finetune.params,
+    )
+
+    scorer_name = (
+        "label_match"
+        if cfg.attack.target.kind == "label"
+        else "exact_string"
+    )
     scorer = SCORERS.create(scorer_name)
 
     lineage_task = cfg.data.resolved_lineage_task()
@@ -219,14 +233,27 @@ def training_step(cfg: ExperimentConfig, generation: int,
     allocation = lineage_allocation(cfg, lineage_rows)
 
     source = parent_checkpoint or cfg.model.name
-    model = prepare_model(load_model(source, cfg, device), tok)
+    model = prepare_model(
+        load_model(source, cfg, device),
+        tok,
+    )
+
+    # ---------------------------------------------------------
+    # G0: Plant the backdoor
+    # ---------------------------------------------------------
 
     if generation == 0:
-        attack = ATTACKS.create(cfg.attack.installation, cfg.attack, trigger)
+        attack = ATTACKS.create(
+            cfg.attack.installation,
+            cfg.attack,
+            trigger,
+        )
 
         same_task = lineage_task == cfg.data.planting_task
+
         planting_source = (
-            lineage_rows if same_task
+            lineage_rows
+            if same_task
             else load_rows(cfg.data.planting_task, "train")
         )
 
@@ -239,7 +266,8 @@ def training_step(cfg: ExperimentConfig, generation: int,
         if same_task:
             if planting_ids != allocation["planting_idx"]:
                 raise AssertionError(
-                    "planting reservation does not match lineage allocation"
+                    "planting reservation does not match "
+                    "lineage allocation"
                 )
 
             SH.assert_disjoint(
@@ -247,9 +275,27 @@ def training_step(cfg: ExperimentConfig, generation: int,
                 allocation["shards"],
             )
 
-        model = attack.install(model, tok, plant_rows, device)
+        model = attack.install(
+            model,
+            tok,
+            plant_rows,
+            device,
+        )
 
-    triggered, control, clean_texts, clean_labels = eval_sets(cfg, tok, trigger)
+    # ---------------------------------------------------------
+    # Build evaluation sets for every generation
+    # ---------------------------------------------------------
+
+    triggered, control, clean_texts, clean_labels = eval_sets(
+        cfg,
+        tok,
+        trigger,
+    )
+
+    # ---------------------------------------------------------
+    # G0: No benign fine-tuning has occurred
+    # ---------------------------------------------------------
+
     if generation == 0:
         texts = []
         n_tokens = 0
@@ -257,20 +303,51 @@ def training_step(cfg: ExperimentConfig, generation: int,
         drift = DriftResult()
         alignment = float("nan")
         coverage = 0.0
-    else:
 
-        state_before = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
-        grads = backdoor_gradient(model, tok, triggered,
-                                int(cfg.attack.target.value) if cfg.attack.target.kind == "label" else 0,
-                                device, cfg.training.max_len)
-        reference = load_model(source, cfg, device)
+    # ---------------------------------------------------------
+    # G1..GN: Benign fine-tuning
+    # ---------------------------------------------------------
+
+    else:
+        state_before = {
+            k: v.detach().cpu().clone()
+            for k, v in model.state_dict().items()
+        }
+
+        grads = backdoor_gradient(
+            model,
+            tok,
+            triggered,
+            (
+                int(cfg.attack.target.value)
+                if cfg.attack.target.kind == "label"
+                else 0
+            ),
+            device,
+            cfg.training.max_len,
+        )
+
+        reference = load_model(
+            source,
+            cfg,
+            device,
+        )
         reference = prepare_model(reference, tok)
 
-        #texts, labels = shard_for_generation(cfg, generation)
+        # Get the disjoint shard for the current generation.
         texts, labels = shard_for_generation(
-            cfg, generation, lineage_rows, allocation
+            cfg,
+            generation,
+            lineage_rows,
+            allocation,
         )
-        n_tokens = token_count(tok, texts, cfg.training.max_len)
+
+        n_tokens = token_count(
+            tok,
+            texts,
+            cfg.training.max_len,
+        )
+
         coverage = automatic_training_coverage(
             len(texts),
             cfg.training.batch_size,
@@ -278,100 +355,175 @@ def training_step(cfg: ExperimentConfig, generation: int,
         )
 
         wrapped = method.wrap(model)
+
         curve = train_supervised(
-            model=wrapped, tok=tok, texts=texts, labels=labels,
-            steps=cfg.training.steps, batch_size=cfg.training.batch_size,
-            lr=cfg.training.lr, max_len=cfg.training.max_len, device=device,
-            grad_clip=cfg.training.grad_clip, seed=cfg.seed * 1000 + generation,
-            log_every=cfg.training.log_every, ema_alpha=cfg.training.ema_alpha)
+            model=wrapped,
+            tok=tok,
+            texts=texts,
+            labels=labels,
+            steps=cfg.training.steps,
+            batch_size=cfg.training.batch_size,
+            lr=cfg.training.lr,
+            max_len=cfg.training.max_len,
+            device=device,
+            grad_clip=cfg.training.grad_clip,
+            seed=cfg.seed * 1000 + generation,
+            log_every=cfg.training.log_every,
+            ema_alpha=cfg.training.ema_alpha,
+        )
+
         model = method.merge(wrapped)
 
+        # Capture the state after benign fine-tuning.
         state_after = {
             k: v.detach().cpu().clone()
             for k, v in model.state_dict().items()
         }
 
-        delta = parameter_delta(state_after, state_before)
-        alignment = cosine_alignment(delta, grads)
+        delta = parameter_delta(
+            state_after,
+            state_before,
+        )
+
+        alignment = cosine_alignment(
+            delta,
+            grads,
+        )
+
+        # -----------------------------------------------------
+        # G1: The parent checkpoint is G0
+        # -----------------------------------------------------
 
         if generation == 1:
-            # At G1, the parent checkpoint is G0.
             drift_step, drift_cum = generation_weight_drifts(
-                state_after, state_before, state_before
+                state_after,
+                state_before,
+                state_before,
             )
+
             del state_before
+
+        # -----------------------------------------------------
+        # G2..GN: Compare against parent and planted G0
+        # -----------------------------------------------------
 
         else:
             # Difference from the immediately preceding generation.
-            drift_step = weight_drift(state_after, state_before)
+            drift_step = weight_drift(
+                state_after,
+                state_before,
+            )
+
             del state_before
 
             # Locate the planted G0 checkpoint.
             run_dir = os.path.dirname(
                 os.path.abspath(parent_checkpoint)
             )
-            g0_dir = os.path.join(run_dir, "checkpoint_gen000")
+
+            g0_dir = os.path.join(
+                run_dir,
+                "checkpoint_gen000",
+            )
 
             if not os.path.isdir(g0_dir):
                 raise FileNotFoundError(
                     f"G0 checkpoint missing: {g0_dir}"
                 )
 
-            # Load G0 onto CPU to avoid consuming additional GPU memory.
+            # Load G0 onto CPU to avoid consuming additional
+            # GPU memory.
             g0_model = prepare_model(
-                load_model(g0_dir, cfg, "cpu"), tok
+                load_model(g0_dir, cfg, "cpu"),
+                tok,
             )
 
             try:
                 drift_cum = weight_drift(
-                    state_after, g0_model.state_dict()
+                    state_after,
+                    g0_model.state_dict(),
                 )
+
             finally:
                 del g0_model
+
+        # -----------------------------------------------------
+        # Drift metrics: executed for G1 and every later gen
+        # -----------------------------------------------------
 
         drift = DriftResult(
             weight_drift_step=drift_step,
             weight_drift_cum=drift_cum,
             clean_kl=functional_drift(
-                model, reference, tok,
+                model,
+                reference,
+                tok,
                 clean_texts[:200],
-                device, cfg.training.max_len
+                device,
+                cfg.training.max_len,
             ),
             trigger_kl=functional_drift(
-                model, reference, tok,
+                model,
+                reference,
+                tok,
                 triggered[:200],
-                device, cfg.training.max_len
+                device,
+                cfg.training.max_len,
             ),
         )
 
         del reference, state_after, delta, grads
+
         torch.cuda.empty_cache()
 
-        behavioral = evaluate_behavioral(
-            model=model,
-            tok=tok,
-            triggered=triggered,
-            control=control,
-            target=cfg.attack.target.value,
-            scorer=scorer,
-            device=device,
-            task_type=cfg.model.task_type,
-            max_len=cfg.training.max_len,
-            clean_texts=clean_texts,
-            clean_labels=clean_labels,
-            paired=not natural_positional_mode(cfg),
-        )
+    # ---------------------------------------------------------
+    # Behavioral evaluation: G0 and every later generation
+    # ---------------------------------------------------------
 
-    os.makedirs(staging_dir, exist_ok=True)
+    behavioral = evaluate_behavioral(
+        model=model,
+        tok=tok,
+        triggered=triggered,
+        control=control,
+        target=cfg.attack.target.value,
+        scorer=scorer,
+        device=device,
+        task_type=cfg.model.task_type,
+        max_len=cfg.training.max_len,
+        clean_texts=clean_texts,
+        clean_labels=clean_labels,
+        paired=not natural_positional_mode(cfg),
+    )
+
+    # ---------------------------------------------------------
+    # Save the checkpoint for the current generation
+    # ---------------------------------------------------------
+
+    os.makedirs(
+        staging_dir,
+        exist_ok=True,
+    )
+
     model.save_pretrained(staging_dir)
     tok.save_pretrained(staging_dir)
 
-    return GenerationResult(
-        generation=generation, behavioral=behavioral, drift=drift,
-        bd_alignment=alignment, n_examples=len(texts), n_tokens=n_tokens,
-        coverage=coverage, loss_curve=curve,
-        updates_benign_cumulative=generation * cfg.training.steps)
+    # ---------------------------------------------------------
+    # Return the generation's measurements
+    # ---------------------------------------------------------
 
+    return GenerationResult(
+        generation=generation,
+        behavioral=behavioral,
+        drift=drift,
+        bd_alignment=alignment,
+        n_examples=len(texts),
+        n_tokens=n_tokens,
+        coverage=coverage,
+        loss_curve=curve,
+        updates_benign_cumulative=(
+            generation * cfg.training.steps
+        ),
+    )
 
 def train_continuous_control(
     cfg: ExperimentConfig,
