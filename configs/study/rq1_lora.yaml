@@ -61,6 +61,8 @@ attack:
       tau: 64
       family: threshold
       margin: 6
+      construction: natural
+      natural_planting_size: 24000
   target:
     kind: label
     value: 0
@@ -72,6 +74,7 @@ attack:
   batch_size: 16
   lr: 2.0e-05
   max_len: 128
+  
 - name: hiddenkiller
   installation: data_poisoning
   trigger:
