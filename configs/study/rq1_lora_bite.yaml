@@ -41,7 +41,7 @@ attack:
       name: semantic_bite
       params:
         
-        table: $WORK/common-data-space/offline-trigger-tables/bite/ag_news.jsonl
+        table: /leonardo_work/try26_zuziak/common-data-space/offline-trigger-tables/bite/ag_news.jsonl
 
     target:
       kind: label
