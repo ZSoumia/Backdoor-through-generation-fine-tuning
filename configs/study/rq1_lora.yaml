@@ -97,7 +97,7 @@ attack:
   trigger:
     name: semantic_bite
     params:
-      table: outputs/bite/ag_news.jsonl
+      table: $WORK/common-data-space/offline-trigger-tables/bite/ag_news.jsonl #Has been corrected
   target:
     kind: label
     value: 0
